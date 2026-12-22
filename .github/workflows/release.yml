@@ -95,5 +95,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
+            -R "$GITHUB_REPOSITORY" \
             --title "ScreenLingo $GITHUB_REF_NAME" \
             --generate-notes
