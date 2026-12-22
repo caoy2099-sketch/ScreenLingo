@@ -13,9 +13,9 @@ concurrency:
 
 jobs:
   build:
-    name: Build trusted Windows artifacts
+    name: Build Windows native release artifacts
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -25,220 +25,75 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
         with:
-          node-version: 22
-          cache: npm
+          dotnet-version: 8.0.x
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Build and test
+        run: |
+          dotnet build ScreenLingo.sln -c Release
+          dotnet test tests/ScreenLingo.Tests/ScreenLingo.Tests.csproj -c Release --no-build
 
-      - name: Verify tag matches package version
+      - name: Publish lightweight single-file exe (requires .NET 8 Desktop Runtime)
+        run: >
+          dotnet publish src/ScreenLingo.App/ScreenLingo.App.csproj
+          -c Release
+          -r win-x64
+          -p:SelfContained=false
+          -p:PublishSingleFile=true
+          -p:DebugType=None
+          -o release-assets/lite
+
+      - name: Publish standalone portable package (self-contained)
+        run: >
+          dotnet publish src/ScreenLingo.App/ScreenLingo.App.csproj
+          -c Release
+          -r win-x64
+          -p:SelfContained=true
+          -p:PublishSingleFile=true
+          -p:EnableCompressionInSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=None
+          -o release-assets/standalone
+
+      - name: Package release assets and SHA256SUMS
         shell: pwsh
         run: |
-          $packageVersion = node -p "require('./package.json').version"
-          $expectedTag = "v$packageVersion"
-          if ($env:GITHUB_REF_NAME -ne $expectedTag) {
-            throw "Tag '$env:GITHUB_REF_NAME' does not match package version '$packageVersion'. Expected '$expectedTag'."
-          }
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item 'release-assets\lite\ScreenLingo.exe' "dist\ScreenLingo-$version-win-x64-lite.exe"
+          Copy-Item 'release-assets\standalone\ScreenLingo.exe' "dist\ScreenLingo-$version-win-x64-standalone.exe"
+          Get-ChildItem dist\*.exe | ForEach-Object {
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding ascii 'dist\SHA256SUMS.txt'
 
-      - name: Check JavaScript syntax
-        run: npm run check
-
-      - name: Run unit tests
-        run: npm test
-
-      - name: Check release readiness
-        run: npm run release:check
-
-      - name: Run development desktop tests
-        id: development_tests
-        run: npm run test:e2e
-
-      - name: Run development glass theme tests
-        id: development_glass_tests
-        run: npm run test:glass
-
-      - name: Upload development E2E diagnostics
-        if: failure() && (steps.development_tests.conclusion == 'failure' || steps.development_glass_tests.conclusion == 'failure')
+      - name: Upload release artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-development-e2e-diagnostics
-          path: |
-            artifacts/development/failure.json
-            artifacts/development/*.png
-            artifacts/glass/report.json
-            artifacts/glass/*.png
-          if-no-files-found: warn
+          name: windows-release-assets
+          path: dist/*
           retention-days: 7
-
-      - name: Build unpacked Windows application
-        run: npm run pack
-
-      - name: Verify unpacked application
-        shell: pwsh
-        run: |
-          $appPath = 'dist\win-unpacked\截译 ScreenLingo.exe'
-          $modelPath = 'dist\win-unpacked\resources\tessdata\eng.traineddata.gz'
-          if (-not (Test-Path -LiteralPath $appPath -PathType Leaf)) {
-            throw "Packaged application was not created at $appPath"
-          }
-          if (-not (Test-Path -LiteralPath $modelPath -PathType Leaf)) {
-            throw "Bundled OCR model was not created at $modelPath"
-          }
-
-      - name: Run packaged desktop tests
-        id: packaged_tests
-        shell: pwsh
-        env:
-          SCREENLINGO_EXE: dist\win-unpacked\截译 ScreenLingo.exe
-        run: npm run test:e2e
-
-      - name: Run packaged glass theme tests
-        id: packaged_glass_tests
-        shell: pwsh
-        env:
-          SCREENLINGO_EXE: dist\win-unpacked\截译 ScreenLingo.exe
-        run: npm run test:glass
-
-      - name: Upload packaged E2E diagnostics
-        if: failure() && (steps.packaged_tests.conclusion == 'failure' || steps.packaged_glass_tests.conclusion == 'failure')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: release-packaged-e2e-diagnostics
-          path: |
-            artifacts/packaged/failure.json
-            artifacts/packaged/*.png
-            artifacts/glass-packaged/report.json
-            artifacts/glass-packaged/*.png
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Build portable Windows executable
-        run: npm run dist -- --publish never
-
-      - name: Run portable application test
-        id: portable_tests
-        shell: pwsh
-        run: |
-          $version = node -p "require('./package.json').version"
-          $env:SCREENLINGO_EXE = "dist\ScreenLingo-$version-x64.exe"
-          node tests/e2e/portable.cjs
-
-      - name: Upload portable E2E diagnostics
-        if: failure() && steps.portable_tests.conclusion == 'failure'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: release-portable-e2e-diagnostics
-          path: |
-            artifacts/portable/failure.json
-            artifacts/portable/*.png
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Prepare release assets
-        shell: pwsh
-        run: |
-          $version = node -p "require('./package.json').version"
-          $portable = "dist\ScreenLingo-$version-x64.exe"
-          $unpacked = 'dist\win-unpacked'
-          $model = 'dist\win-unpacked\resources\tessdata\eng.traineddata.gz'
-          $assetsDirectory = 'release-assets'
-          $portableAsset = Join-Path $assetsDirectory (Split-Path -Leaf $portable)
-          $zipAsset = Join-Path $assetsDirectory "ScreenLingo-$version-win-x64.zip"
-          $checksums = Join-Path $assetsDirectory 'SHA256SUMS.txt'
-          $releaseNotes = Join-Path $assetsDirectory 'release-notes.md'
-          $releaseNotesSource = Join-Path 'docs\releases' "v$version.md"
-
-          if (-not (Test-Path -LiteralPath $portable -PathType Leaf)) {
-            throw "Portable executable was not created at $portable"
-          }
-          if (-not (Test-Path -LiteralPath $unpacked -PathType Container)) {
-            throw "Unpacked application was not created at $unpacked"
-          }
-          if (-not (Test-Path -LiteralPath $model -PathType Leaf)) {
-            throw "Bundled OCR model was not created at $model"
-          }
-          if (-not (Test-Path -LiteralPath $releaseNotesSource -PathType Leaf)) {
-            throw "Release notes were not found at $releaseNotesSource"
-          }
-
-          New-Item -ItemType Directory -Path $assetsDirectory | Out-Null
-          Copy-Item -LiteralPath $portable -Destination $portableAsset
-          Compress-Archive -Path $unpacked -DestinationPath $zipAsset -CompressionLevel Optimal
-          Copy-Item -LiteralPath $releaseNotesSource -Destination $releaseNotes
-          $assets = @($portableAsset, $zipAsset)
-          $lines = foreach ($asset in $assets) {
-            $hash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash *$(Split-Path -Leaf $asset)"
-          }
-          $checksumContents = ($lines -join "`n") + "`n"
-          [System.IO.File]::WriteAllText(
-            (Join-Path $PWD $checksums),
-            $checksumContents,
-            [System.Text.UTF8Encoding]::new($false)
-          )
-
-      - name: Upload release assets
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: release-assets
-          path: release-assets/
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 0
 
   publish:
-    name: Publish trusted artifacts
+    name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     permissions:
-      actions: read
       contents: write
 
     steps:
-      - name: Download release assets
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Download release artifacts
+        uses: actions/download-artifact@v4
         with:
-          name: release-assets
-          path: release-assets
+          name: windows-release-assets
+          path: dist
 
-      - name: Verify release checksums
-        shell: bash
-        working-directory: release-assets
-        run: |
-          set -euo pipefail
-          sha256sum --check SHA256SUMS.txt
-
-      - name: Publish GitHub release
-        shell: bash
+      - name: Create GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          portable="release-assets/ScreenLingo-${version}-x64.exe"
-          zip="release-assets/ScreenLingo-${version}-win-x64.zip"
-          checksums="release-assets/SHA256SUMS.txt"
-          releaseNotes="release-assets/release-notes.md"
-
-          for asset in "$portable" "$zip" "$checksums" "$releaseNotes"; do
-            if [[ ! -f "$asset" ]]; then
-              echo "Missing release asset: $asset" >&2
-              exit 1
-            fi
-          done
-
-          arguments=(
-            release create "$GITHUB_REF_NAME"
-            --repo "$GH_REPO"
-            --title "ScreenLingo $GITHUB_REF_NAME"
-            --notes-file "$releaseNotes"
-            --latest
-            --verify-tag
-          )
-          arguments+=("$portable" "$zip" "$checksums")
-          gh "${arguments[@]}"
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "ScreenLingo $GITHUB_REF_NAME" \
+            --generate-notes

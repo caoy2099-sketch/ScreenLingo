@@ -1,5 +1,0 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="512" android:viewportHeight="512">
-  <!-- Original geometric translation character; the same paths as the desktop mark. -->
-  <path android:fillColor="#9BE5EF" android:pathData="M116,12h280a104,104 0,0 1,104 104v280a104,104 0,0 1,-104 104H116a104,104 0,0 1,-104 -104V116a104,104 0,0 1,104 -104z" />
-  <path android:fillColor="@android:color/transparent" android:strokeColor="#102A36" android:strokeWidth="36" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M106,102l40,34M84,204h62v194l28,-36M228,108h184c-30,66 -88,114 -180,143M250,143c36,49 87,85 164,108M240,305h174M232,373h202M326,278v154" />
-</vector>

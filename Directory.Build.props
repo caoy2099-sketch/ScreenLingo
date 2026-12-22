@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>1.0.0</Version>
+    <Authors>ScreenLingo contributors</Authors>
+    <Product>截译 ScreenLingo</Product>
+    <Company>ScreenLingo</Company>
+    <Copyright>Copyright (c) ScreenLingo contributors. MIT License.</Copyright>
+  </PropertyGroup>
+</Project>

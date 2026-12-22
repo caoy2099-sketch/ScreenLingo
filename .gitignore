@@ -1,4 +1,13 @@
-node_modules/
+# .NET build and publish outputs
+bin/
+obj/
+publish/
+TestResults/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
 dist/
 release/
 release-assets/
