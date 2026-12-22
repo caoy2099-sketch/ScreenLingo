@@ -12,10 +12,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
-    name: Test and build on Windows
+  build-and-test:
+    name: Build, test, and publish (.NET 8 Windows)
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
 
     steps:
       - name: Check out source
@@ -23,56 +23,35 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
         with:
-          node-version: 22
-          cache: npm
+          dotnet-version: 8.0.x
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Restore dependencies
+        run: dotnet restore ScreenLingo.sln
 
-      - name: Check JavaScript syntax
-        run: npm run check
+      - name: Build solution (Release, warnings as errors)
+        run: dotnet build ScreenLingo.sln -c Release --no-restore
 
       - name: Run unit tests
-        run: npm test
+        run: dotnet test tests/ScreenLingo.Tests/ScreenLingo.Tests.csproj -c Release --no-build --verbosity normal
 
-      - name: Check release readiness
-        run: npm run release:check
+      - name: Publish lightweight single-file executable (framework-dependent)
+        run: >
+          dotnet publish src/ScreenLingo.App/ScreenLingo.App.csproj
+          -c Release
+          -r win-x64
+          -p:SelfContained=false
+          -p:PublishSingleFile=true
+          -p:DebugType=None
+          -o publish/win-x64-lite
 
-      - name: Run Electron desktop tests
-        id: desktop_tests
-        run: npm run test:e2e
-
-      - name: Run glass theme tests
-        id: glass_tests
-        run: npm run test:glass
-
-      - name: Upload desktop E2E diagnostics
-        if: failure() && (steps.desktop_tests.conclusion == 'failure' || steps.glass_tests.conclusion == 'failure')
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: desktop-e2e-artifacts
-          path: |
-            artifacts/development/failure.json
-            artifacts/development/*.png
-            artifacts/glass/report.json
-            artifacts/glass/*.png
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Build unpacked Windows application
-        run: npm run pack
-
-      - name: Verify packaged runtime
+      - name: Verify published binary
         shell: pwsh
         run: |
-          $appPath = 'dist\win-unpacked\截译 ScreenLingo.exe'
-          $modelPath = 'dist\win-unpacked\resources\tessdata\eng.traineddata.gz'
-          if (-not (Test-Path -LiteralPath $appPath -PathType Leaf)) {
-            throw "Packaged application was not created at $appPath"
+          $exe = Get-Item 'publish\win-x64-lite\ScreenLingo.exe'
+          if (-not $exe.Exists) {
+            throw "Published binary not found."
           }
-          if (-not (Test-Path -LiteralPath $modelPath -PathType Leaf)) {
-            throw "Bundled OCR model was not created at $modelPath"
-          }
+          Write-Host ("Published ScreenLingo.exe size: {0:N2} MB" -f ($exe.Length / 1MB))

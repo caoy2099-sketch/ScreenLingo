@@ -4,6 +4,25 @@ All notable changes to ScreenLingo will be documented in this file.
 
 The format is based on Keep a Changelog, and this project follows Semantic Versioning.
 
+## [1.0.0] - 2026-12-22
+
+### Changed (Complete Native Lightweight Rewrite)
+
+- Rewrote ScreenLingo from Electron + Tesseract.js into a lightweight Windows-native **C# / .NET 8 WPF + WinRT OCR + Win32** tray application with zero third-party runtime dependencies and zero bundled OCR model files.
+- Replaced the heavyweight workbench window and screenshot Q&A flow with a tray-first architecture and a compact native Settings dialog.
+- Streamlined translation providers to free online translation (**Bing** / **Google**) and **OpenAI-compatible** endpoints, and simplified network routing to **System Proxy** (default), **Direct**, and **Manual Loopback HTTP/SOCKS5 Proxy**.
+- Removed the legacy Electron desktop sources and experimental `mobile/` Android directory to focus the repository cleanly on lightweight Windows screen translation.
+
+### Added
+
+- **XiaoAi-style immersive in-place screen translation** (小爱识屏式原位屏幕翻译):
+  - Full-screen one-click translation (`Alt+Shift+A`, tray menu, or Explorer right-click `截译 · 全屏屏幕翻译`) and region drag-selection in-place translation (`Alt+Shift+S`, with `Space` inside capture mode to switch to full screen).
+  - Local `Windows.Media.Ocr` recognition with geometric paragraph block merging (`TextBlockMerger`), smart noise/target-language filtering (`TranslationTextFilter`), batch translation (`BatchTranslationCoordinator`), median perimeter background color sampling (`BitmapColorSampler` + `ColorContrastEstimator`), and auto-fit in-place rendering (`OverlayLayoutCalculator`).
+  - Hold-`Space` / toggle original screen peek, click-block-to-copy (left-click translation, right-click original), and an optional bilingual list toggle for dense text.
+- In-process native Windows UI Automation selected-text reading (`Alt+Shift+X`) with password-field protection and explicit clipboard fallback, eliminating external PowerShell process spawning.
+- Per-user Named Pipe IPC (`SingleInstanceIpc`) for instant handoff from Explorer `HKCU` context-menu actions (`ScreenLingoFullscreen`, `ScreenLingoScreenshot`, `ScreenLingoClipboard`).
+- Cross-platform `ScreenLingo.Core` library and xUnit unit test suite (`ScreenLingo.Tests`).
+
 ## [0.3.0] - 2026-11-02
 
 ### Added

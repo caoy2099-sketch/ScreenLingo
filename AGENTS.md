@@ -1,87 +1,72 @@
 # ScreenLingo
 
-**Version:** 0.3.0 | **Port:** N/A (Windows desktop app) | **Stack:** Electron 44, Node.js, vanilla HTML/CSS/JavaScript, Tesseract.js
+**Version:** 1.0.0 | **Platform:** Windows 10/11 x64 | **Stack:** C# / .NET 8 WPF, Windows WinRT OCR (`Windows.Media.Ocr`), Windows UI Automation, Win32
 
 ## What
 
-ScreenLingo is a Windows screenshot OCR, translation, and screenshot Q&A tool for developer errors. OCR runs locally; translation is online unless the user configures a local OpenAI-compatible model. Screenshot results can be shown as a lightweight overlay over the captured region, and selected text can be translated in a compact panel beside the cursor. Explorer and tray context menus provide quick entry points.
+ScreenLingo (截译) is a lightweight, Windows-native screenshot and screen translation utility designed to sit quietly in the system tray with zero Electron/Chromium overhead and zero bundled OCR model files.
+
+Its signature capability is **XiaoAi-style immersive in-place screen translation** (小爱识屏式屏幕翻译): pressing a global hotkey (or choosing an Explorer desktop context-menu verb) captures the active monitor, runs local Windows WinRT OCR with word/line bounding boxes, clusters lines into coherent paragraphs, samples local perimeter background colors, batch-translates blocks, and paints the translated text seamlessly **in-place over the original screen regions** — complete with hold-Space original peek, click-block-to-copy, and a bilingual list view toggle. It also supports region drag-selection, in-process Windows UI Automation selected-text translation (`Alt+Shift+X`), and clipboard translation (`Alt+Shift+T`).
 
 ## Quick Start
 
 ```powershell
-npm ci
-npm run check
-npm test
-npm start
+dotnet build ScreenLingo.sln
+dotnet test ScreenLingo.sln
+dotnet run --project src/ScreenLingo.App/ScreenLingo.App.csproj
 ```
 
-Requires Windows 10/11 x64 and Node.js 20 or newer. There is no `.env` file or fixed application port.
-
-## Commands
+Publish a lightweight single-file Windows executable (framework-dependent):
 
 ```powershell
-npm start              # Run the Electron app in development
-npm run check          # Check JavaScript syntax
-npm test               # Run unit tests
-npm run test:e2e       # Run desktop E2E tests in an interactive Windows session
-npm run test:network   # Optional live translation/network checks
-npm run pack           # Build dist/win-unpacked
-npm run dist           # Build the Windows portable executable
+dotnet publish src/ScreenLingo.App/ScreenLingo.App.csproj -c Release -r win-x64 -p:SelfContained=false -p:PublishSingleFile=true -p:DebugType=None
 ```
 
-Use `npm ci` for a clean install. Use `npm install` only when intentionally changing dependencies and `package-lock.json`.
+Requires .NET 8 SDK (builds & runs `ScreenLingo.Core` tests cross-platform on Linux/macOS/Windows thanks to `EnableWindowsTargeting`). Runtime requires Windows 10 (19041+) or Windows 11 x64.
 
 ## Architecture
 
 ```text
+ScreenLingo.sln
+Directory.Build.props
 src/
-  main/       Electron lifecycle, IPC, capture, OCR, network, settings, quick overlays, Windows integration
-  renderer/   Main window, capture overlay, and quick result window UI
-  assets/     Application icons
-tests/        Node unit tests
-  e2e/        Playwright-driven Electron desktop tests
-scripts/      Maintainer and asset-generation scripts
-docs/         Privacy, Windows integration, open-source research, and supporting documentation
-```
-
-The main process owns privileged operations. A narrow preload bridge exposes approved IPC calls to the isolated renderer. A capture flows from desktop selection to the OCR worker, then through the selected network route and translation provider before results return to the workbench or a quick result overlay. Quick windows use a separate preload and can only receive text state and send a small set of validated actions.
-
-## Key Files
-
-```text
-src/main/main.js                 Application entry point and IPC orchestration
-src/main/capture-service.js      Desktop capture lifecycle and crop selection
-src/main/quick-result-service.js Screenshot cover overlay and cursor-side result panel
-src/main/selection-service.js    Windows UI Automation selected-text reader
-src/main/windows-shell-integration.js Per-user Explorer context-menu registration
-src/main/ocr-service.js          Local OCR worker queue, cancellation, watchdogs
-src/main/network-service.js      Direct, system, and local-proxy routing
-src/main/translation-service.js  Bing, Google, and OpenAI-compatible providers
-src/main/settings-store.js       Validation and encrypted API key persistence
-src/main/preload.js              Workbench renderer API allowlist
-src/main/quick-preload.js        Minimal quick-result renderer API allowlist
-src/renderer/quick.js            Quick result UI state and actions
-src/renderer/app.js              Main UI state and interactions
-tests/e2e/smoke.cjs              Real Electron workflow coverage
-package.json                     Scripts, dependencies, and electron-builder config
+  assets/               Application icons (.ico/.png/.svg)
+  ScreenLingo.Core/     Cross-platform net8.0 core library (zero UI dependencies)
+    Models/             AppSettings, GeometryModels, OcrModels, TranslationModels
+    Layout/             DisplayGeometry, TextBlockMerger, ColorContrastEstimator,
+                        OverlayLayoutCalculator, PopupPositionCalculator
+    Translation/        Bing/Google free web providers, OpenAI-compatible provider,
+                        TranslationTextFilter, TextChunker, HttpResponseReader,
+                        TranslationRouter, BatchTranslationCoordinator
+    Settings/           ISecretProtector, SettingsValidator, SettingsStore
+    System/             HotkeyGesture, ShellIntegrationPlan, QuickActionParser,
+                        WorkflowCoordinator
+  ScreenLingo.App/      Native Windows net8.0-windows10.0.19041.0 WPF + WinRT desktop app
+    Interop/            Win32 P/Invoke, GlobalHotkeyManager, SingleInstanceIpc
+    Services/           DpapiSecretProtector, ScreenCaptureService, WindowsOcrService,
+                        BitmapColorSampler, UiAutomationSelectionService,
+                        WindowsShellIntegrationService, AppHttpClientFactory,
+                        ThemeService, TrayIconService, AppController
+    Windows/            CaptureSelectionWindow, ScreenTranslateOverlayWindow,
+                        QuickPopupWindow, SettingsWindow
+    Themes/             ThemeResources.xaml
+tests/
+  ScreenLingo.Tests/    xUnit unit test suite covering ScreenLingo.Core
+docs/                   Privacy, Windows integration, and historical release docs
 ```
 
 ## Safety Boundaries
 
-- Keep `contextIsolation` enabled and `nodeIntegration` disabled. Do not expose generic Node.js or IPC primitives to renderers.
-- Validate IPC senders and all cross-process inputs. Preserve size limits, deadlines, cancellation, and explicit error reporting.
-- Store API keys only through Electron `safeStorage`; never log secrets, proxy credentials, subscriptions, screenshots, or clipboard contents.
-- Remote model endpoints require HTTPS. HTTP is allowed only for loopback hosts. Do not silently follow redirects or bypass the user's selected network mode.
-- Keep screenshot OCR local. Upload images only after the user explicitly invokes screenshot Q&A.
-- Read selected text only through the user-invoked Windows UI Automation path; never simulate copy, read password controls, or log selections.
-- Keep Explorer integration under the current user's `HKCU`; do not add services, startup entries, file associations, or `HKLM` writes. Keep the settings switch able to remove every key.
-- Preserve user cancellation as a non-error outcome and do not replace previous results on cancelled capture.
+- **Zero third-party runtime dependencies** in `ScreenLingo.Core` and `ScreenLingo.App`.
+- **OCR stays 100% local**: uses built-in Windows `Windows.Media.Ocr.OcrEngine`; screenshots are never uploaded.
+- **API key encryption**: stored exclusively via Windows DPAPI (`ProtectedData`, `CurrentUser` scope); fails closed if unavailable and clears automatically when the OpenAI endpoint origin changes.
+- **Strict HTTP security**: remote OpenAI endpoints require HTTPS (HTTP allowed only for loopback hosts `127.0.0.1` / `localhost` / `::1`); `AllowAutoRedirect = false`; bounded 2 MB response limit and timeouts; manual proxy limited to loopback HTTP/SOCKS5 addresses.
+- **Selected text privacy**: read only on explicit user hotkey/tray action via in-process Windows UI Automation `TextPattern`; rejects `IsPassword` controls; never simulates `Ctrl+C` or modifies the clipboard.
+- **Per-user Explorer integration**: writes only under `HKCU\Software\Classes\DesktopBackground\shell` and `Directory\Background\shell`; zero `HKLM`, services, startup entries, or file associations; disabling the setting removes all keys cleanly.
+- **Cancellation & non-reopening**: `WorkflowCoordinator` uses monotonic revisions and `CancellationTokenSource` so closing an overlay cancels in-flight work and late responses never reopen dismissed windows.
 
 ## Testing Expectations
 
-- All changes: run `npm run check` and `npm test`.
-- UI, capture, OCR, shortcut, tray, or IPC changes: also run `npm run test:e2e` on an interactive Windows desktop.
-- Packaging, assets, dependencies, or OCR model changes: also run `npm run pack` and verify the packaged app.
-- Network-provider changes: add deterministic unit coverage; run `npm run test:network` only when a live integration check is justified.
-
-Follow the existing CommonJS style and two-space indentation. Keep changes focused and update user-facing documentation, privacy notes, and `CHANGELOG.md` when behavior changes. See [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution workflow.
+- All changes: run `dotnet build ScreenLingo.sln -c Release` and `dotnet test ScreenLingo.sln -c Release`.
+- Keep `TreatWarningsAsErrors` enabled with zero compiler warnings.
+- Update `README.md`, `README.en.md`, `docs/PRIVACY.md`, `docs/WINDOWS_INTEGRATION.md`, and `CHANGELOG.md` when behavior changes.
